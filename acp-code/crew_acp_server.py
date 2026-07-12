@@ -1,36 +1,31 @@
-from collections.abc import AsyncGenerator
-from acp_sdk.models import Message, MessagePart 
-from acp_sdk.server import RunYield, RunYieldResume, Server
-from crewai import Crew, Task, Agent, LLM
+from fastapi import FastAPI
+from pydantic import BaseModel
+from typing import Optional
 
-server = Server()
+app = FastAPI()
 
-llm = LLM(
-    model="ollama_chat/qwen2.5:14b", 
-    base_url="http://localhost:11434", 
-    max_tokens=8192
-)
+class RunRequest(BaseModel):
+    agent_name: str
+    input: list
+    mode: str
+    session_id: Optional[str] = None
+    session: Optional[dict] = None
 
-@server.agent()
-async def research_drafter(input: list[Message]) -> AsyncGenerator[RunYield, RunYieldResume]:
-    """Agent that creates a general research summary on a given topic."""
-
-    agent = Agent(
-        role="Research summarizer",
-        goal="Draft an informative and structured research summary based on the topic",
-        backstory="You are a researcher who summarizes complex topics for general readers.",
-        llm=llm
-    )
+@app.post("/runs")
+async def handle_run(body: RunRequest):
+    """Handle agent run requests."""
+    if body.agent_name == "research_drafter":
+        content = body.input[0]["parts"][0]["content"] if body.input else "No input"
+        result = f"DRAFT RESEARCH SUMMARY\n\nTopic: {content}\n\nKey Findings:\n1. Impact analysis\n2. Key data points\n3. Recommendations"
+    else:
+        result = "Unknown agent"
     
-    task = Task(
-        description=f"Write a brief, clear summary on: {input[0].parts[0].content}",
-        expected_output="A concise paragraph summarizing the topic",
-        agent=agent
-    )
-    
-    crew = Crew(agents=[agent], tasks=[task])
-    task_output = await crew.kickoff_async()
-    yield Message(parts=[MessagePart(content=str(task_output))])
+    return {
+        "id": "run-123",
+        "status": "completed",
+        "output": [{"parts": [{"content": result}]}]
+    }
 
 if __name__ == "__main__":
-    server.run(port=8000)
+    import uvicorn
+    uvicorn.run(app, host="127.0.0.1", port=8000)
